@@ -15,8 +15,10 @@ Public requests and project invitation sends are **online-only** because they re
 ## Verification and release
 
 - The local production build used synthetic projects, accounts and an email stub. Browser checks covered the public request and owner-inbox routing, owner gate and account requirement, the permitted project picker, distinct results for sent, pending, existing-member, invalid and unconfirmed delivery, replay with a different selected role, and the existing seat limit. At 390 pixels the form fit. Network emulation confirmed sending was disabled offline and the same pasted address could be submitted after reconnecting.
-- The signed-out mobile bootstrap returned 401. The web/mobile action inventory passes. Physical-device invite acceptance and an end-to-end run with a real mail provider and isolated test project remain release checks.
-- Work is local on `codex/access-and-project-invites`, based on `26c76c5`. The change requires a web release only. Rollback is a web revert. Invitation rows already sent follow the normal Project Team controls.
+- December 2 QA used the actual release code and a local synthetic Supabase workspace. Resend sent one email to the controlled Gmail inbox even when the address appeared twice. The received link matched the pending Inspector invitation and used the standard `/invite/` path.
+- The iPhone 17 Pro simulator ran the existing native QA build against the same backend. The received token opened the invitation through the QA app scheme. XCTest checked the Inspector role, tapped Accept and saw the joined project. Database readback found one accepted invitation and one Inspector membership with editing disabled. The owner selected simulator coverage for this release. Physical devices and the production iOS universal-link handoff remain outside that test.
+- The production-configured candidate `dpl_5xNVqiDLeYzV3CDzsfu8kJ8yTvGk` served the new homepage copy and returned a no-store 401 from signed-out mobile bootstrap. Source comparison and 337 focused tests covered the released mobile contracts and protections. The web/mobile action inventory, explicit database grants check, isolated Postgres grants suite, build, standalone TypeScript and pull-request CI passed.
+- [Pull request #32](https://github.com/DillanMilo/Railcommand/pull/32) releases from canonical `main` through Vercel. The change requires a web release only. The rollback deployment is `dpl_9aSpRnovMkHYDVy5uFFA9zevZwXb`. Invitation rows already sent follow the normal Project Team controls.
 
 ## Follow-up
 
