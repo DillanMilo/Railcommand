@@ -315,12 +315,15 @@ async function sendInvitationEmail(input: {
 export async function createInvitation(
   projectId: string,
   email: string,
-  projectRole: ProjectMember['project_role']
-): Promise<ActionResult<ProjectInvitation>> {
+  projectRole: ProjectMember['project_role'],
+  mode: 'send-or-refresh' | 'new-only' = 'send-or-refresh',
+): Promise<ActionResult<ProjectInvitation> & {
+  inviteStatus?: 'already-member' | 'already-pending' | 'delivery-unconfirmed';
+}> {
   try {
     const inviteEmail = email.trim().toLowerCase();
     if (!inviteEmail) return { error: 'Email is required' };
-    if (!EMAIL_REGEX.test(inviteEmail)) return { error: 'Enter a valid email address' };
+    if (inviteEmail.length > 254 || !EMAIL_REGEX.test(inviteEmail)) return { error: 'Enter a valid email address' };
 
     const supabase = await createClient();
     const { user, error: authError } = await getAuthenticatedUser(supabase);
@@ -367,18 +370,19 @@ export async function createInvitation(
       .lte('expires_at', nowIso);
 
     // Check if email is already a member
-    const { data: existingMember } = await supabase
+    const { data: existingMember, error: memberError } = await supabase
       .from('project_members')
       .select('id, profile:profiles!project_members_profile_id_fkey(email)')
       .eq('project_id', projectId);
 
+    if (memberError) return { error: 'Could not check existing project members.' };
     const alreadyMember = existingMember?.some(
       (m) =>
         (m.profile as unknown as { email?: string })?.email?.toLowerCase() ===
         inviteEmail
     );
     if (alreadyMember) {
-      return { error: 'This person is already a member of this project' };
+      return { error: 'This person is already a member of this project', inviteStatus: 'already-member' };
     }
 
     const { data: inviterProfile } = await adminClient
@@ -390,7 +394,7 @@ export async function createInvitation(
     const invitedByName = inviterProfile?.full_name ?? user.email ?? 'A team member';
 
     // Check for existing pending invitation
-    const { data: existingInvite } = await supabase
+    const { data: existingInvite, error: inviteLookupError } = await supabase
       .from('project_invitations')
       .select('*')
       .eq('project_id', projectId)
@@ -399,7 +403,11 @@ export async function createInvitation(
       .gt('expires_at', nowIso)
       .maybeSingle();
 
+    if (inviteLookupError) return { error: 'Could not check pending invitations.' };
     if (existingInvite) {
+      if (mode === 'new-only') {
+        return { error: 'An invitation is already pending.', inviteStatus: 'already-pending' };
+      }
       const { data: refreshedInvite, error: refreshError } = await adminClient
         .from('project_invitations')
         .update({
@@ -444,19 +452,22 @@ export async function createInvitation(
     }
 
     // Count existing members + pending invitations before adding a new invite.
-    const { count: memberCount } = await adminClient
+    const { count: memberCount, error: memberCountError } = await adminClient
       .from('project_members')
       .select('id', { count: 'exact', head: true })
       .eq('project_id', projectId);
 
-    const { count: pendingCount } = await adminClient
+    const { count: pendingCount, error: pendingCountError } = await adminClient
       .from('project_invitations')
       .select('id', { count: 'exact', head: true })
       .eq('project_id', projectId)
       .eq('status', 'pending')
       .gt('expires_at', nowIso);
 
-    const total = (memberCount ?? 0) + (pendingCount ?? 0);
+    if (memberCountError || pendingCountError || memberCount === null || pendingCount === null) {
+      return { error: 'Could not verify the project’s available seats.' };
+    }
+    const total = memberCount + pendingCount;
     if (total >= limit) {
       return {
         error: `Your ${tier} plan allows up to ${limit} members per project. Upgrade to add more.`,
@@ -476,6 +487,10 @@ export async function createInvitation(
       .single();
 
     if (insertError || !invitation) {
+      if (mode === 'new-only' && insertError?.code === '23505' &&
+          insertError.message.includes('project_invitations_unique_pending')) {
+        return { error: 'An invitation is already pending.', inviteStatus: 'already-pending' };
+      }
       return { error: insertError?.message ?? 'Failed to create invitation' };
     }
 
@@ -488,6 +503,13 @@ export async function createInvitation(
     });
 
     if (emailError) {
+      if (mode === 'new-only') {
+        revalidatePath(`/projects/${projectId}/team`);
+        return {
+          error: 'Invitation created. Email delivery could not be confirmed. Review or resend it in Project Team.',
+          inviteStatus: 'delivery-unconfirmed',
+        };
+      }
       await adminClient
         .from('project_invitations')
         .update({ status: 'expired' })

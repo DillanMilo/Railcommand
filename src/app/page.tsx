@@ -107,14 +107,17 @@ export default function HomePage() {
           </p>
 
           <div className={styles.heroActions}>
-            <Link href="/login?mode=signup" className={styles.primaryCta}>
-              Get started
+            <Link href="/login?mode=signup" className={styles.primaryCta} aria-describedby="request-access-note">
+              Request access
               <ArrowRight size={17} />
             </Link>
             <a href="#platform" className={styles.secondaryCta}>
               Explore the platform
             </a>
           </div>
+          <p id="request-access-note" className={styles.accessNote}>
+            We’ll review your request and email you an invite if approved.
+          </p>
 
           <div className={styles.heroSignal}>
             <span className={styles.liveDot} />

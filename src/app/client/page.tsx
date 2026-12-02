@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import styles from './client.module.css';
 import BetaInvitationForm from './BetaInvitationForm';
+import ProjectInvitationForm from './ProjectInvitationForm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -34,6 +35,10 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createClient } from '@/lib/supabase/server';
+import { getAuthenticatedUser } from '@/lib/actions/permissions-helper';
+import { ACTIONS, canPerformWithProjectEdit } from '@/lib/permissions';
+import { isProjectRole } from '@/lib/project-roles';
 import { lockClientDashboard, unlockClientDashboard } from './actions';
 import {
   CLIENT_DASHBOARD_COOKIE,
@@ -326,6 +331,33 @@ async function getDashboardData(): Promise<DashboardData> {
   };
 }
 
+async function getProjectInvitationAccess() {
+  const supabase = await createClient();
+  const { user } = await getAuthenticatedUser(supabase);
+  if (!user) return { signedIn: false, projectIds: new Set<string>(), loadFailed: false };
+
+  const [profile, visibleProjects, memberships] = await Promise.all([
+    supabase.from('profiles').select('role').eq('id', user.id).single(),
+    supabase.from('projects').select('id').not('organization_id', 'is', null),
+    supabase.from('project_members').select('project_id, project_role, can_edit').eq('profile_id', user.id),
+  ]);
+  if (profile.error || visibleProjects.error || memberships.error) {
+    return { signedIn: true, projectIds: new Set<string>(), loadFailed: true };
+  }
+
+  const teamManagers = new Set(memberships.data
+    .filter(member => isProjectRole(member.project_role) &&
+      canPerformWithProjectEdit(member.project_role, member.can_edit ?? false, ACTIONS.TEAM_MANAGE))
+    .map(member => member.project_id));
+  return {
+    signedIn: true,
+    projectIds: new Set(visibleProjects.data
+      .filter(project => profile.data.role === 'admin' || teamManagers.has(project.id))
+      .map(project => project.id)),
+    loadFailed: false,
+  };
+}
+
 function formatDate(value: string | null | undefined): string {
   if (!value) return 'Never';
   return new Intl.DateTimeFormat('en-US', {
@@ -578,8 +610,12 @@ export default async function ClientDashboardPage({
   }
 
   let data: DashboardData;
+  let inviteAccess: Awaited<ReturnType<typeof getProjectInvitationAccess>>;
   try {
-    data = await getDashboardData();
+    [data, inviteAccess] = await Promise.all([
+      getDashboardData(),
+      getProjectInvitationAccess().catch(() => ({ signedIn: false, projectIds: new Set<string>(), loadFailed: true })),
+    ]);
   } catch (err) {
     return (
       <DashboardError
@@ -605,6 +641,12 @@ export default async function ClientDashboardPage({
       !demoProjectIds.has(project.id) &&
       (!project.organization_id || !demoOrgIds.has(project.organization_id)),
   );
+  const invitationProjects = realProjects
+    .filter(project => inviteAccess.projectIds.has(project.id))
+    .map(project => {
+      const organization = project.organization_id ? orgById.get(project.organization_id)?.name : undefined;
+      return { id: project.id, label: organization ? `${project.name} (${organization})` : project.name };
+    });
   const realProfiles = data.profiles.filter(
     (profile) => !demoProfileIds.has(profile.id) && !isDemoEmail(profile.email),
   );
@@ -741,6 +783,7 @@ export default async function ClientDashboardPage({
         <div className={styles.railLabel}>OWNER CONSOLE</div>
         <nav aria-label="Owner console sections">
           <Link href="/client#invite"><UserPlus size={17} />Invite account</Link>
+          <Link href="/client#project-invites"><Mail size={17} />Invite to project</Link>
           <Link href="/client#overview" className={styles.activeNav}>
             <ShieldCheck size={17} />
             Overview
@@ -787,7 +830,8 @@ export default async function ClientDashboardPage({
             </button>
           </form>
           <nav className={styles.mobileSectionNav} aria-label="Dashboard sections">
-            <Link href="/client#invite">Invite</Link>
+            <Link href="/client#invite">Invite account</Link>
+            <Link href="/client#project-invites">Invite to project</Link>
             <Link href="/client#overview">Overview</Link>
             <Link href="/client#projects">Projects</Link>
             <Link href="/client#activity">Activity</Link>
@@ -797,6 +841,11 @@ export default async function ClientDashboardPage({
 
         <div className={styles.consoleContent}>
           <BetaInvitationForm />
+          <ProjectInvitationForm
+            projects={invitationProjects}
+            signedIn={inviteAccess.signedIn}
+            loadFailed={inviteAccess.loadFailed}
+          />
           <section id="overview" className={styles.consoleHero}>
             <div>
               <p className={styles.eyebrow}>BUSINESS CONTROL / REAL-TIME</p>
