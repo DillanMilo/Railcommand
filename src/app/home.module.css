@@ -170,6 +170,13 @@
   gap: 22px;
 }
 
+.accessNote {
+  margin: 12px 0 0;
+  color: var(--home-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .primaryCta {
   min-width: 162px;
   min-height: 52px;

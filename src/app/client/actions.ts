@@ -4,8 +4,14 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createInvitation } from '@/lib/actions/invitations';
 import { provisionBetaAccount, type BetaAccountInput, type BetaAccountResult } from '@/lib/beta-accounts';
-import { ZodError } from 'zod';
+import {
+  parseProjectInvitationEmails,
+  type ProjectInvitationDelivery,
+} from '@/lib/project-invitation-batch';
+import { canAssignProjectRole, isProjectRole } from '@/lib/project-roles';
+import { z, ZodError } from 'zod';
 import {
   CLIENT_DASHBOARD_COOKIE,
   getDashboardPassword,
@@ -18,6 +24,11 @@ const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
 const UNLOCK_ATTEMPT_LIMIT = 12;
 
 const unlockAttempts = new Map<string, { count: number; resetAt: number }>();
+const projectInvitationBatch = z.object({
+  projectId: z.uuid(),
+  role: z.string(),
+  emailList: z.string(),
+});
 
 function checkUnlockRateLimit(key: string): boolean {
   const now = Date.now();
@@ -47,6 +58,35 @@ export async function createBetaAccount(input: BetaAccountInput): Promise<
     if (error instanceof ZodError) return { error: error.issues[0]?.message ?? 'Check the invitation fields.' };
     return { error: error instanceof Error ? error.message : 'Could not create the invitation. Retry with the same email.' };
   }
+}
+
+export async function sendClientProjectInvitations(input: {
+  projectId: string;
+  role: string;
+  emailList: string;
+}): Promise<{ results: ProjectInvitationDelivery[] } | { error: string }> {
+  const cookie = (await cookies()).get(CLIENT_DASHBOARD_COOKIE)?.value;
+  if (!isDashboardSession(cookie)) return { error: 'Unlock the owner console to send project invitations.' };
+
+  const parsed = projectInvitationBatch.safeParse(input);
+  if (!parsed.success) return { error: 'Select a project, choose a role, and enter email addresses.' };
+  const { projectId, role, emailList } = parsed.data;
+  if (!isProjectRole(role) || !canAssignProjectRole(role, false)) {
+    return { error: 'Choose an available project role.' };
+  }
+  const addresses = parseProjectInvitationEmails(emailList);
+  if ('error' in addresses) return addresses;
+
+  const results: ProjectInvitationDelivery[] = [];
+  for (const email of addresses.emails) {
+    // The shared action checks the signed-in user's project permission and seat limit.
+    const invite = await createInvitation(projectId, email, role, 'new-only');
+    results.push(invite.success
+      ? { email, status: 'sent' }
+      : { email, status: invite.inviteStatus ?? 'failed', message: invite.error });
+  }
+  revalidatePath('/client');
+  return { results };
 }
 
 async function getRequestKey(): Promise<string> {

@@ -428,14 +428,12 @@ function AccessRequestConfirmation({
           Request sent
         </h3>
         <p className="text-sm text-muted-foreground mt-2 max-w-sm mx-auto">
-          Your pricing request was sent to the RailCommand team. We&apos;ll review
-          the billing path and project details before following up.
+          We&apos;ll review your request and email you an invite if approved.
         </p>
       </div>
 
       <div className="rounded-lg border border-rc-border bg-muted/40 dark:bg-white/5 p-4 text-sm leading-6 text-muted-foreground">
-        Existing project teams can still join through invitation links. New
-        self-service workspaces are provisioned after review.
+        Joining an existing project? Ask your project team for an invitation link.
       </div>
 
       <Button
@@ -1039,16 +1037,18 @@ function LoginPageInner() {
                   {mode === 'signin'
                     ? 'Welcome back'
                     : isRequestAccessMode
-                      ? 'See RailCommand pricing'
+                      ? 'Request RailCommand access'
                       : 'Create your account'}
                 </h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {mode === 'signin'
-                    ? 'Sign in to continue to your projects'
-                    : isRequestAccessMode
-                      ? 'Monthly/yearly for individuals and small groups, or qualify an enterprise rollout'
-                      : 'Create an account to accept your project invitation'}
-                </p>
+                {(!isRequestAccessMode || !accessRequestSent) && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {mode === 'signin'
+                      ? 'Sign in to continue to your projects'
+                      : isRequestAccessMode
+                        ? 'We’ll review your request and email you an invite if approved.'
+                        : 'Create an account to accept your project invitation'}
+                  </p>
+                )}
 
               {authError && (
                 <div className={`${styles.errorPanel} mt-3 border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive`}>
@@ -1137,7 +1137,7 @@ function LoginPageInner() {
                       ? 'or sign in to your account'
                       : isInviteSignup
                         ? 'or create your account'
-                        : 'or request pricing'}
+                        : 'or request access'}
                   </span>
                 </div>
               </div>
@@ -1609,7 +1609,7 @@ function LoginPageInner() {
                       </span>
                     ) : (
                       <>
-                        Submit Pricing Request
+                        Submit access request
                         <Send className="size-4" />
                       </>
                     )}
