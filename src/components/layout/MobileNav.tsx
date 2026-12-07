@@ -38,10 +38,11 @@ export default function MobileNav() {
   const [nativeTools, setNativeTools] = useState(false);
   const { currentProjectId, currentUserId, isDemo, readCollection } = useProject();
 
-  function prepareCollection(href: string) {
-    if (isDemo || !currentUserId || !navigator.onLine) return;
-    const collection = href.endsWith('/documents') ? 'documents' : href.endsWith('/photos') ? 'photos' : null;
-    if (collection) void readCollection(collection, currentProjectId);
+  function prepareDocuments(href: string) {
+    if (isDemo || !currentUserId || !navigator.onLine || !href.endsWith('/documents')) return;
+    // Photos loads its own cursor page. Preloading the legacy photo collection
+    // here would fetch and sign up to 1,000 unused attachments.
+    void readCollection('documents', currentProjectId);
   }
 
   const hasProject = Boolean(currentProjectId);
@@ -121,8 +122,8 @@ export default function MobileNav() {
                           key={item.href}
                           href={item.href}
                           prefetch={item.label === 'Documents' || item.label === 'Photos' ? true : undefined}
-                          onPointerDown={() => prepareCollection(item.href)}
-                          onClick={() => { prepareCollection(item.href); setMoreOpen(false); }}
+                          onPointerDown={() => prepareDocuments(item.href)}
+                          onClick={() => { prepareDocuments(item.href); setMoreOpen(false); }}
                           className={cn(
                             'flex flex-col items-center gap-2 rounded-lg p-4 transition-colors min-h-[56px]',
                             active ? 'bg-rc-orange/10 text-rc-orange' : 'hover:bg-accent text-muted-foreground'

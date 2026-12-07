@@ -19,28 +19,48 @@ const rows = (projectId) => Array.from({ length: 42 }, (_, index) => ({
   file_name: `${projectId === projectA ? 'Project A' : 'Project B'} photo ${42 - index}.jpg`,
   file_url: '/pixel.png', signed_url: '/pixel.png', thumbnail_url: '/pixel.png',
   file_type: 'image/jpeg', file_size: 128, photo_category: index < 14 ? 'thermal' : 'standard',
-  uploaded_by: 'fixture-user', created_at: '2026-10-20T12:00:00.123456+00:00',
+  uploaded_by: index === 1 ? 'another-member' : 'fixture-user', created_at: '2026-10-20T12:00:00.123456+00:00',
   captured_at: null, geo_lat: null, geo_lng: null,
 }));
 
 async function main() {
   const fixtures = {
     '@/components/providers/ProjectProvider': `import {createContext,useContext} from 'react'; export const FixtureProvider=createContext({}); export const useProject=()=>useContext(FixtureProvider);`,
-    '@/hooks/usePermissions': 'export const usePermissions=()=>({can:()=>true});',
+    '@/hooks/useData': `import {useEffect} from 'react'; export function useProjectMembers(projectId){useEffect(()=>{if(projectId)window.memberReads++},[projectId]);return {data:[]};}`,
+    '@/lib/actions/profiles': `export async function getMyProfile(){window.profileReads++;return {data:{role:window.fixtureRole}};}`,
     '@/lib/actions/project-photo-upload': `export const uploadProjectPhoto=async()=>({success:false,error:'Fixture upload interrupted. Retry is preserved.'});`,
     '@/lib/actions/attachments': 'export const deleteAttachment=async()=>({success:true});',
-    'next/link': `import React from 'react'; export default function Link(props){return React.createElement('a',props);}`,
+    'next/link': `import React from 'react'; export default function Link({prefetch,onClick,...props}){return React.createElement('a',{...props,onClick(event){event.preventDefault();onClick?.(event);window.openFixtureGallery();}});}`,
+    'next/navigation': `export const usePathname=()=>'/dashboard';`,
   };
   const compiled = await build({
     stdin: { contents: `import React,{Suspense,useMemo,useState} from 'react';
       import {createRoot} from 'react-dom/client';
       import PhotosPage from './src/app/(app)/projects/[id]/photos/page';
+      import MobileNav from '@/components/layout/MobileNav';
       import {FixtureProvider} from '@/components/providers/ProjectProvider';
+      import {readProjectCollection} from '@/lib/project-collection-client';
+      window.profileReads=0;
+      window.memberReads=0;
+      window.legacyPhotoReads=0;
+      window.fixtureRole='admin';
       function App(){const [session,setSession]=useState({currentUserId:'fixture-user',projectId:'${projectA}',isDemo:false});
-        window.fixtureSession=(currentUserId,projectId)=>setSession({currentUserId,projectId,isDemo:false});
+        const [galleryOpen,setGalleryOpen]=useState(!location.search);
+        window.openFixtureGallery=()=>setGalleryOpen(true);
+        window.fixtureSession=(currentUserId,projectId)=>{
+          window.fixtureRole=currentUserId==='fixture-user'?'admin':'viewer';
+          setSession({currentUserId,projectId,isDemo:false});
+        };
         const params=useMemo(()=>Promise.resolve({id:session.projectId}),[session.projectId]);
         const searchParams=useMemo(()=>Promise.resolve({}),[]);
-        return <FixtureProvider.Provider value={session}><Suspense fallback="Opening photos…"><PhotosPage params={params} searchParams={searchParams}/></Suspense></FixtureProvider.Provider>;}
+        function readCollection(collection, projectId){
+          if(collection==='photos')window.legacyPhotoReads++;
+          return readProjectCollection(collection,projectId);
+        }
+        return <FixtureProvider.Provider value={{...session,currentProjectId:session.projectId,readCollection}}>
+          <MobileNav/>
+          {galleryOpen && <Suspense fallback="Opening photos…"><PhotosPage params={params} searchParams={searchParams}/></Suspense>}
+        </FixtureProvider.Provider>;}
       createRoot(document.getElementById('root')).render(<App/>);`, resolveDir: root, loader: 'tsx' },
     bundle: true, write: false, platform: 'browser', jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"' },
@@ -65,7 +85,7 @@ async function main() {
       response.setHeader('Content-Type', 'application/json');
       response.setHeader('Cache-Control', 'private, no-store');
       if (failure) { response.statusCode = failure; failure = 0; response.end(JSON.stringify({ error: 'Fixture read failed. Please retry.' })); return; }
-      assert.equal(url.searchParams.get('page'), 'cursor');
+      if (url.searchParams.get('page') !== 'cursor') { response.end(JSON.stringify({ data: [] })); return; }
       const projectId = url.pathname.split('/')[4];
       let data = rows(projectId);
       const category = url.searchParams.get('category');
@@ -78,7 +98,7 @@ async function main() {
       return;
     }
     response.setHeader('Content-Type', 'text/html');
-    response.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body style="margin:0;padding:16px"><main id="root"></main><script src="/app.js"></script></body></html>');
+    response.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body style="margin:0;padding:16px"><main id="root" class="pb-20 md:pb-6"></main><script src="/app.js"></script></body></html>');
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -91,10 +111,27 @@ async function main() {
         const errors = [];
         page.on('pageerror', (error) => errors.push(error.message));
         page.on('dialog', (dialog) => dialog.accept());
-        await page.goto(baseUrl);
+        const firstCall = calls.length;
+        await page.goto(width < 768 ? `${baseUrl}/?nav=1` : baseUrl);
+        if (width < 768) {
+          await page.getByRole('button', { name: 'More', exact: true }).click();
+          await page.getByRole('link', { name: 'Photos', exact: true }).click();
+        }
         const thumbnails = page.locator('button img');
         await thumbnails.nth(11).waitFor();
         assert.equal(await thumbnails.count(), 12);
+        assert.equal(await page.evaluate(() => window.legacyPhotoReads), 0, 'mobile navigation must not preload the legacy collection');
+        assert.equal(calls.length - firstCall, 1, 'opening the gallery makes one cursor read');
+        const permissionReads = () => page.evaluate(() => [window.memberReads, window.profileReads]);
+        assert.deepEqual(await permissionReads(), [0, 0]);
+        await page.getByAltText('Project A photo 42.jpg', { exact: true }).click();
+        await page.getByRole('button', { name: 'Delete', exact: true }).waitFor();
+        assert.deepEqual(await permissionReads(), [0, 0], 'owners see Delete without extra permission reads');
+        await page.keyboard.press('Escape');
+        await page.getByAltText('Project A photo 41.jpg', { exact: true }).click();
+        await page.getByRole('button', { name: 'Delete', exact: true }).waitFor();
+        assert.deepEqual(await permissionReads(), [1, 1], 'admin checks start only for another member’s photo');
+        await page.keyboard.press('Escape');
         await page.evaluate((id) => window.fixtureSession('', id), projectA);
         await page.getByText('Opening project photos…', { exact: true }).waitFor();
         assert.equal(await page.getByLabel('Choose a saved photo').count(), 0, 'do not accept input before account identity is ready');
@@ -146,6 +183,11 @@ async function main() {
         release();
         assert.equal(await page.getByAltText(/Project A photo/).count(), 0);
         assert.equal(await page.getByRole('button', { name: 'Retry upload', exact: true }).count(), 0, 'account switch clears the prior account UI');
+        const [, profileReadsBefore] = await permissionReads();
+        await page.getByAltText('Project B photo 42.jpg', { exact: true }).click();
+        await page.waitForFunction((previous) => window.profileReads > previous, profileReadsBefore);
+        assert.equal(await page.getByRole('button', { name: 'Delete', exact: true }).count(), 0, 'viewer cannot inherit the prior admin’s Delete control');
+        await page.keyboard.press('Escape');
 
         const layout = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
         assert.ok(layout.scroll <= layout.width + 1, `horizontal overflow at ${width}px: ${JSON.stringify(layout)}`);
@@ -155,7 +197,7 @@ async function main() {
           fs.mkdirSync(process.env.RAILCOMMAND_E2E_SCREENSHOT_DIR, { recursive: true });
           await page.screenshot({ path: path.join(process.env.RAILCOMMAND_E2E_SCREENSHOT_DIR, `photos-${engine.name()}-${width}.png`), fullPage: true });
         }
-        console.log(`${engine.name()} ${width}px: pagination, filters, retained upload, failed read, offline/reconnect, account/project isolation and layout passed`);
+        console.log(`${engine.name()} ${width}px: bounded navigation, deferred permissions, pagination, filters, retained upload, failed read, offline/reconnect, account/project isolation and layout passed`);
         await context.close();
       } finally { await browser.close(); }
     }

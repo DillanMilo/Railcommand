@@ -91,13 +91,14 @@ export default function PhotosPage({
 
 function ProjectPhotosGallery({ projectId }: { projectId: string }) {
   const { currentUserId, isDemo } = useProject();
-  const { can } = usePermissions(projectId);
 
   const [filter, setFilter] = useState<ProjectPhotoFilter>('all');
   const { data: photos, loading, error, refetch, online, pageNumber, hasPrevious, hasNext, previous, next } = useProjectPhotoPage(projectId, filter);
 
   const [selectedPhoto, setSelectedPhoto] = useState<Attachment | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [needsDeletePermission, setNeedsDeletePermission] = useState(false);
+  const { can } = usePermissions(projectId, online && needsDeletePermission);
 
   const canDeletePhoto = useCallback(
     (photo: Attachment) =>
@@ -223,7 +224,10 @@ function ProjectPhotosGallery({ projectId }: { projectId: string }) {
                   <button
                     key={photo.id}
                     type="button"
-                    onClick={() => setSelectedPhoto(photo)}
+                    onClick={() => {
+                      setSelectedPhoto(photo);
+                      if (!isDemo && photo.uploaded_by !== currentUserId) setNeedsDeletePermission(true);
+                    }}
                     className="group relative rounded-lg overflow-hidden border border-rc-border bg-muted text-left transition-shadow hover:shadow-md"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}

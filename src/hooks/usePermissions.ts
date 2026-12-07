@@ -18,13 +18,13 @@ interface UsePermissionsResult {
   allowedActions: Action[];
 }
 
-export function usePermissions(projectId: string): UsePermissionsResult {
+export function usePermissions(projectId: string, enabled = true): UsePermissionsResult {
   const { currentUserId, isDemo } = useProject();
-  const { data: members } = useProjectMembers(projectId);
+  const { data: members } = useProjectMembers(enabled ? projectId : null);
   const [orgRole, setOrgRole] = useState<Profile['role'] | null>(null);
 
   useEffect(() => {
-    if (isDemo || !currentUserId) {
+    if (!enabled || isDemo || !currentUserId) {
       setOrgRole(null);
       return;
     }
@@ -37,14 +37,14 @@ export function usePermissions(projectId: string): UsePermissionsResult {
     return () => {
       cancelled = true;
     };
-  }, [currentUserId, isDemo]);
+  }, [currentUserId, enabled, isDemo]);
 
   const membership = useMemo(
-    () => members.find((m) => m.profile_id === currentUserId) ?? null,
-    [members, currentUserId]
+    () => enabled ? members.find((m) => m.profile_id === currentUserId) ?? null : null,
+    [enabled, members, currentUserId]
   );
 
-  const role = orgRole === 'admin'
+  const role = enabled && orgRole === 'admin'
     ? 'manager'
     : membership?.project_role ?? null;
 

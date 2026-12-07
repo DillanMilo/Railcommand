@@ -493,3 +493,39 @@ IN_QUEUE, not available/installed. No group or invitation was created. Web
 production is still the prior main deployment until the authorized merge below.
 The core persistence, upload, metadata, checksum and compatibility checks are
 complete; extended physical scenarios remain the named follow-ups above.
+
+## December 7 follow-up: remove unused gallery requests
+
+Mobile More → Photos used to start the legacy collection read before navigation.
+The gallery then read its own 12-item page and never consumed the legacy result.
+Mobile navigation now loads one cursor page on entry. The web gallery also waits
+until a user opens someone else's photo to look up their delete permissions.
+The Delete action still rechecks authorization on the server.
+
+The browser fixture verifies one cursor read, zero legacy photo reads, and zero
+gallery-specific profile or roster reads on entry. With 1,000 synthetic photos,
+`scripts/measure-photo-picker.cjs` measured 740,460 bytes for the discarded legacy
+response and 8,886 for the page that the gallery displays. These are uncompressed
+API payloads. Actual Supabase savings will vary by usage and project size. The
+fixture contacted only loopback, and the measurement used a simulated transport.
+Production request timings and free-tier usage were not measured by these tests.
+
+- Web and mobile: desktop, mobile browser and the native online Workspace share
+  this gallery. Physical iPhone and Android Workspace checks are pending. Native
+  Field tools use their separate offline photo workflow.
+- API and data: the installed-client collection response and mobile endpoints
+  retain their contracts. There are no schema, grant, permission, upload or delete
+  changes. Cross-platform mutation testing is outside this read change.
+- Offline classification: **online-only**. Losing the connection leaves the open
+  gallery and any pending upload in memory with the existing offline notice.
+  A page restart drops this transient state. The native Field drafts and outbox
+  keep their existing account isolation, sign-out, retry and conflict rules.
+  This patch adds no private cache or persisted format.
+- Verification: built Next app, standalone TypeScript, focused lint, 25 photo
+  tests, 359 auth/mobile tests and the parity inventory. The synthetic gallery
+  fixture covered desktop Chromium, phone-sized Chromium and WebKit, including
+  permissions, retry, disconnection and account/project changes.
+- Rollout: local patch. A web release would update the native Workspace on
+  navigation or refresh. Rollback is a web code revert. Verify supported installed
+  clients and physical Workspace behavior before release. Compare named photo
+  operations afterward using request metrics and one bounded synthetic trace.
