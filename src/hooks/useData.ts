@@ -359,10 +359,10 @@ export function usePunchListDetail(projectId: string, itemId: string) {
   );
 }
 
-export function useProjectMembers(projectId: string) {
+export function useProjectMembers(projectId: string | null) {
   return useQuery<ProjectMember[]>(
-    (store) => store.getProjectMembers(projectId),
-    () => fetchMembers(projectId),
+    (store) => projectId ? store.getProjectMembers(projectId) : [],
+    () => projectId ? fetchMembers(projectId) : Promise.resolve({ data: [] }),
     [projectId],
     [],
   );
